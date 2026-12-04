@@ -56,6 +56,86 @@ jobs:
       - name: Generate custom lists from opencck
         run: python scripts/fetch_opencck.py --outdir build
 
+      - name: Generate RKN scanner IP list
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+
+          curl -fsSL --retry 3 \
+            https://raw.githubusercontent.com/shadow-netlab/traffic-guard-lists/main/public/antiscanner.list \
+            -o build/antiscanner.txt
+
+          curl -fsSL --retry 3 \
+            https://raw.githubusercontent.com/tread-lightly/CyberOK_Skipa_ips/main/lists/skipa_cidr.txt \
+            -o build/cyberok.txt
+
+          curl -fsSL --retry 3 \
+            "https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS61280" \
+            -o build/ripe.json
+
+          python - <<'PY'
+          import ipaddress
+          import json
+
+          files = [
+              "build/antiscanner.txt",
+              "build/cyberok.txt"
+          ]
+
+          networks = set()
+
+          for filename in files:
+              with open(filename) as f:
+                  for line in f:
+                      line = line.split("#", 1)[0]
+                      for token in line.split():
+                          try:
+                              networks.add(
+                                  str(ipaddress.ip_network(token, strict=False))
+                              )
+                          except ValueError:
+                              pass
+
+          with open("build/ripe.json") as f:
+              data = json.load(f)
+
+          for item in data["data"]["prefixes"]:
+              try:
+                  networks.add(
+                      str(ipaddress.ip_network(item["prefix"], strict=False))
+                  )
+              except (ValueError, KeyError):
+                  pass
+
+          extra = """
+          85.142.100.0/24
+          46.161.48.0/22
+          95.215.0.0/24
+          45.91.64.0/24
+          """
+
+          for token in extra.split():
+              networks.add(str(ipaddress.ip_network(token, strict=False)))
+
+          result = sorted(
+              networks,
+              key=lambda x: (
+                  ipaddress.ip_network(x).version,
+                  int(ipaddress.ip_network(x).network_address),
+                  ipaddress.ip_network(x).prefixlen
+              )
+          )
+
+          if len(result) < 50:
+              raise SystemExit(f"Too few networks: {len(result)}")
+
+          with open("build/rkn-scanners.txt", "w") as f:
+              f.write("\n".join(result) + "\n")
+
+          print(f"Generated {len(result)} networks")
+          PY
+
       - name: Build geosite.dat
         run: |
           cp -a rvpn-geosite/data/. dlc/data/
@@ -73,8 +153,11 @@ jobs:
             --retry 3 --retry-all-errors \
             --output geoip-tool/upstream-geoip.dat \
             https://github.com/hydraponique/roscomvpn-geoip/releases/latest/download/geoip.dat
+
           cp build/russia-inside.txt geoip-tool/russia-inside.txt
+          cp build/rkn-scanners.txt geoip-tool/rkn-scanners.txt
           cp config/geoip-build.json geoip-tool/config-custom.json
+
           cd geoip-tool
           go run ./ -c config-custom.json
           cp output/geoip.dat "$GITHUB_WORKSPACE/release/geoip.dat"
@@ -99,9 +182,11 @@ jobs:
           tag="$(date -u +%Y%m%d%H%M%S)"
           timestamp="$(date -u +%s)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
           python scripts/build_routing.py \
             --repo "$GITHUB_REPOSITORY" \
             --last-updated "$timestamp"
+
           python -m pip install --disable-pip-version-check --requirement requirements-ci.txt
           python scripts/make_qr.py HAPP/ROUTING.DEEPLINK HAPP/ROUTING.QR.png
 
