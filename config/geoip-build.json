@@ -16,6 +16,14 @@
       }
     },
     {
+      "type": "text",
+      "action": "add",
+      "args": {
+        "name": "rkn-scanners",
+        "uri": "./rkn-scanners.txt"
+      }
+    },
+    {
       "type": "private",
       "action": "add"
     }
