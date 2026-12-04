@@ -34,10 +34,11 @@
     "geosite:faceit"
   ],
   "DirectIp": [
-    "geoip:private",
-    "geoip:direct",
-    "geoip:russia-inside"
-  ],
+  "geoip:private",
+  "geoip:direct",
+  "geoip:russia-inside",
+  "geoip:rkn-scanners"
+],
   "ProxySites": [
     "geosite:google-play",
     "geosite:github",
